@@ -1,0 +1,9 @@
+POST /x HTTP/1.1\r\n
+Content-Type: multipart/form-data; boundary=----Fuzz123; charset=utf-8\r\n
+Content-Length: 83\r\n
+\r\n
+------Fuzz123\r\n
+Content-Disposition: form-data; name="a"\r\n
+\r\n
+hello\r\n
+------Fuzz123--\r\n
