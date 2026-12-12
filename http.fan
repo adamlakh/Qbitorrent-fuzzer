@@ -40,9 +40,8 @@
 <value> ::= (<ALPHA> | <DIGIT> | "-" | "." | "/" | "=" | ";" | " ")+
 
 # --- Bodies ---
-# -- to improve performance claude recommended this to not repeat the operation until a match and reuse the existing ones.
-<form_length> ::= <DIGIT>+ := str(len(str(<form_body>)))
-<multi_length> ::= <DIGIT>+ := str(len(str(<multipart_body>)))
+<form_length> ::= <DIGIT>+
+<multi_length> ::= <DIGIT>+
 
 <form_body> ::= <form_pair> ("&" <form_pair>)*
 <form_pair> ::= <pchar>+ "=" <pchar>*
@@ -72,3 +71,6 @@ where len(str(<post_multipart_request>.<boundary>)) <= 70
 
 # -- realistic servers most limit at 8KB
 where len(str(<start>)) <= 8192
+
+where int(str(<form_length>)) == len(str(<form_body>))
+where int(str(<multi_length>)) == len(str(<multipart_body>))
