@@ -50,14 +50,13 @@ def check_multipart(content_type: bytes, body: bytes) -> bool:
         return False
     dash_delim = b"--" + delim + b"\r\n"
     end_delim = b"--" + delim + b"--\r\n"
-    parts = body.split(dash_delim)
+
+    # we drop empty pieces
+    parts = [p for p in body.split(dash_delim) if p]
 
     # remove the ending delimiter from the last piece
     if parts[-1].endswith(end_delim):
         parts[-1] = parts[-1][:-len(end_delim)]
-
-    # empty pieces are dropped 
-    parts = [p for p in parts if p]
 
     return all(check_part(p) for p in parts)
 
