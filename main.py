@@ -2,10 +2,12 @@ import subprocess
 from pathlib import Path
 from fandango import Fandango
 from oracle import Solution, h11_parse
+import hashlib
+import json
 
 STATUS = {0: "OK", 1: "IncompleteRequest", 2: "BadMethod", 3:"BadRequest"}
 GRAMMAR = "http.fan"
-DESIRED_SOLUTIONS = 500
+DESIRED_SOLUTIONS = 50000
 
 def build_harness() -> None:
     qt = subprocess.run(["pkg-config", "--cflags", "--libs", "Qt6Core"],
@@ -46,10 +48,37 @@ def format_request(i: int, status: str, request: bytes) -> str:
         out += [f"  | {b}" for b in body.decode(errors="replace").split("\r\n")]
     return "\n".join(out)
 
+def has_dup_content_length(request: bytes) -> bool:
+    head = request.partition(b"\r\n\r\n")[0]
+    values = set()
+    for line in head.split(b"\r\n")[1:]:
+        name, sep, value = line.partition(b":")
+        if sep and name.strip().lower() == b"content-length":
+            values.add(value.strip())
+    return len(values) > 1
+
+def categorize(request: bytes) -> str:
+    if has_dup_content_length(request):
+        return "dup_content_length"
+    return "other"
+
+
+def save_finding(request: bytes, category: str, real, expected) -> str:
+    fid = hashlib.sha256(request).hexdigest()[:12]
+    folder = Path(f"findings/{category}")
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{fid}.bin"
+    if not path.exists():
+        path.write_bytes(request)
+        with open(folder / "index.jsonl", "a") as f:
+            f.write(json.dumps({"id": fid, "real": str(real), "oracle": expected.name}) + "\n")
+    return fid
+
 def main() -> None:
     build_harness()
     requests = generate_requests(GRAMMAR, DESIRED_SOLUTIONS)
     mismatches = 0
+    counts = {}
     for i, request in enumerate(requests):
         real = run_harness(request)
         expected = h11_parse(request)
@@ -59,10 +88,12 @@ def main() -> None:
         else:
             verdict = f"MISMATCH (oracle={expected.name})"
             mismatches += 1
-            print(format_request(i, f"{label} | {verdict}", request))
+            category = categorize(request)
+            counts[category] = counts.get(category, 0) + 1
+            fid = save_finding(request, category, label, expected)
     print("=" * 70)
-    print(f"{mismatches} mismatches out of {len(requests)}")
-
+    for category, n in counts.items():
+        print(f"  {category}: {n}")
 
 if __name__ == "__main__":
     main()
