@@ -4,10 +4,11 @@ from fandango import Fandango
 from oracle import Solution, h11_parse
 import hashlib
 import json
+import argparse
 
 STATUS = {0: "OK", 1: "IncompleteRequest", 2: "BadMethod", 3:"BadRequest"}
 GRAMMAR = "http.fan"
-DESIRED_SOLUTIONS = 50000
+DESIRED_SOLUTIONS = 50
 
 def build_harness() -> None:
     qt = subprocess.run(["pkg-config", "--cflags", "--libs", "Qt6Core"],
@@ -63,9 +64,9 @@ def categorize(request: bytes) -> str:
     return "other"
 
 
-def save_finding(request: bytes, category: str, real, expected) -> str:
+def save_finding(output: str, request: bytes, category: str, real, expected) -> str:
     fid = hashlib.sha256(request).hexdigest()[:12]
-    folder = Path(f"findings/{category}")
+    folder = Path(output) / category
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{fid}.bin"
     if not path.exists():
@@ -74,7 +75,15 @@ def save_finding(request: bytes, category: str, real, expected) -> str:
             f.write(json.dumps({"id": fid, "real": str(real), "oracle": expected.name}) + "\n")
     return fid
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-g", "--grammar", default="http.fan")
+    parser.add_argument("-n", "--iterations", type=int, default=500)
+    parser.add_argument("-o", "--output", default="findings")
+    return parser.parse_args()
+    
 def main() -> None:
+    args = parse_args()
     build_harness()
     requests = generate_requests(GRAMMAR, DESIRED_SOLUTIONS)
     mismatches = 0
@@ -90,7 +99,8 @@ def main() -> None:
             mismatches += 1
             category = categorize(request)
             counts[category] = counts.get(category, 0) + 1
-            fid = save_finding(request, category, label, expected)
+            fid = save_finding(args.output, request, category, label, expected)
+            print(format_request(i, f"{label} | {verdict}", request))
     print("=" * 70)
     for category, n in counts.items():
         print(f"  {category}: {n}")
