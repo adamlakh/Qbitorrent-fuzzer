@@ -1,37 +1,42 @@
 import subprocess
 from pathlib import Path
 from fandango import Fandango
+from fandango.language.tree import DerivationTree
 from oracle import Solution, h11_parse
 import hashlib
 import json
 import argparse
+import ctypes
 
-STATUS = {0: "OK", 1: "IncompleteRequest", 2: "BadMethod", 3:"BadRequest"}
-GRAMMAR = "http.fan"
-DESIRED_SOLUTIONS = 50
+
+buf = (ctypes.c_uint64 * (1 << 16))()
 
 def build_harness() -> None:
-    qt = subprocess.run(["pkg-config", "--cflags", "--libs", "Qt6Core"],
-                        capture_output=True, text=True, check=True).stdout.split()
-    subprocess.run(["g++", "-std=c++20", "-fPIC", "-I", "qbt", "harness.cpp",
-                    "qbt/base/http/requestparser.cpp",
+    qt = subprocess.run(["pkg-config", "--cflags", "--libs", "Qt6Core"], capture_output=True, text=True, check=True).stdout.split()
+    base = ["g++", "-std=c++20", "-fPIC", "-I", "qbt"]
+    subprocess.run([*base, "-fsanitize-coverage=trace-pc", "-c",
+                    "qbt/base/http/requestparser.cpp", *qt,
+                    "-o", "requestparser.o"], check=True)
+    subprocess.run([*base, "-shared", "harness.cpp", "requestparser.o",
                     "qbt/base/utils/bytearray.cpp",
                     "qbt/base/utils/string.cpp",
-                    *qt, "-o", "harness"], check=True)
+                    *qt, "-o", "harness.so"], check=True)
 
 
-def generate_requests(grammar_path: str, count: int) -> list[bytes]:
+def generate_trees(grammar_path: str, count: int) -> list[DerivationTree]:
     with open(grammar_path) as f:
         fan = Fandango(f)
-    return [sol.to_bytes() for sol in fan.fuzz(desired_solutions=count)]
+    return list(fan.fuzz(desired_solutions=count))
 
 
 
-def run_harness(request: bytes) -> Solution | None:
-    result = subprocess.run(["./harness"], input=request, capture_output=True)
-    if result.returncode != 0:
-        return None
-    return Solution(int(result.stdout.decode().strip()))
+def run_harness(lib: ctypes.CDLL, request: bytes) -> tuple[Solution, set[tuple[int, int]]]:
+    status = lib.parse(request, len(request))
+    n = lib.get_edges(buf, len(buf))
+    edges = set()
+    for i in range(n):
+        edges.add((buf[2 * i], buf[2 * i + 1]))
+    return Solution(status), edges
 
 def format_request(i: int, status: str, request: bytes) -> str:
     head, sep, body = request.partition(b"\r\n\r\n")
@@ -85,11 +90,24 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     build_harness()
-    requests = generate_requests(GRAMMAR, DESIRED_SOLUTIONS)
+    lib = ctypes.CDLL("./harness.so")
+    trees = generate_trees(args.grammar, args.iterations)
+    seen = set()
+    corpus: list[tuple[int, DerivationTree]] = []
     mismatches = 0
     counts = {}
-    for i, request in enumerate(requests):
-        real = run_harness(request)
+    for i, tree in enumerate(trees):
+        request = tree.to_bytes()
+        real, edges = run_harness(lib, request)
+
+        new = set()
+        new = edges - seen
+
+        if len(new) > 0:
+            # |= means union with sets
+            seen |= new
+            corpus.append((len(new), tree))
+        print(i, "new:", len(new), "total:", len(seen))
         expected = h11_parse(request)
         label = "CRASH" if real is None else real.name
         if real == expected:
@@ -100,7 +118,6 @@ def main() -> None:
             category = categorize(request)
             counts[category] = counts.get(category, 0) + 1
             fid = save_finding(args.output, request, category, label, expected)
-            print(format_request(i, f"{label} | {verdict}", request))
     print("=" * 70)
     for category, n in counts.items():
         print(f"  {category}: {n}")
