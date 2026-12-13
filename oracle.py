@@ -61,7 +61,6 @@ def check_multipart(content_type: bytes, body: bytes) -> bool:
     return all(check_part(p) for p in parts)
 
 
-
 def h11_parse(request: bytes) -> Solution:
     conn = h11.Connection(h11.SERVER)
     conn.receive_data(add_host(request))
