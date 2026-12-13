@@ -26,11 +26,13 @@ def format_request(i: int, status: str, request: bytes) -> str:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
-    parser.add_argument("-g", "--grammar", default="http.fan")
-    parser.add_argument("-n", "--iterations", type=int, default=500)
-    parser.add_argument("-o", "--output", default="findings")
+    parser.add_argument("-g", "--grammar", default="http.fan", help="path to the Fandango grammar file")
+    parser.add_argument("-s", "--seeds", type=int, default=10, help="number of seed trees generated in the first step")
+    parser.add_argument("-G", "--generations", type=int, default=50, help="number of generations that will be mutated")
+    parser.add_argument("-i", "--iterations", type=int, default=10, help="number of mutations (offspring) produced per generation")
+    parser.add_argument("-o", "--output", default="findings", help="directory where mismatches with the oracle are saved")
     return parser.parse_args()
-    
+
 
 def add_if_new(seen: set[tuple[int, int]],
                corpus: list[tuple[int, DerivationTree]],
@@ -50,29 +52,41 @@ def main() -> None:
     harness = Harness()
     harness.build()
     
-    # initialising the first set of trees
+    # initialisings
     fuzzer = GrammarFuzzer(args.grammar)
-    trees = fuzzer.initial_trees(args.iterations)
-
     seen = set()
-    corpus: list[tuple[int, DerivationTree]] = []
-    mismatches = 0
+    corpus = []
     counts = {}
-    for i, tree in enumerate(trees):
+
+    # size of the first trees
+    seeds = fuzzer.initial_trees(args.seeds)
+
+    #cfg loop
+    for i, tree in enumerate(seeds):
         request = tree.to_bytes()
         real, edges = harness.run(request)
 
         corpus, new = add_if_new(seen, corpus, tree, edges)
 
-        print(i, "new:", new, "total:", len(seen))
-        
-        expected = h11_parse(request)
+        #print(i, "new:", new, "total:", len(seen))
 
-        if real != expected:
-            mismatches += 1
-            category = categorize(request)
-            counts[category] = counts.get(category, 0) + 1
-            save_finding(args.output, request, category, real, expected)
+    #mutation loop
+    for generation in range(args.generations):
+        population = [tree for _, tree in corpus]
+        candidates = fuzzer.offspring(population, args.iterations)
+
+        for i, tree in enumerate(candidates):
+            request = tree.to_bytes()
+            real, edges = harness.run(request)
+
+            corpus, new = add_if_new(seen, corpus, tree, edges)
+            #print(f"gen {generation} #{i} new: {new} total: {len(seen)}")
+
+            expected = h11_parse(request)
+            if real != expected:
+                category = categorize(request)
+                counts[category] = counts.get(category, 0) + 1
+                save_finding(args.output, request, category, real, expected)
 
     print("=" * 70)
     for category, n in counts.items():

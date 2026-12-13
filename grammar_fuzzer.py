@@ -9,3 +9,6 @@ class GrammarFuzzer:
 
     def initial_trees(self, count: int) -> list[DerivationTree]:
         return list(self.fandango.fuzz(desired_solutions=count))
+
+    def offspring(self, population: list[DerivationTree], count: int) -> list[DerivationTree]:
+        return self.fandango.fuzz(desired_solutions=len(population) + count, initial_population=population)[len(population):]
