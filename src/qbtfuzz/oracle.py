@@ -56,8 +56,8 @@ def check_multipart(content_type: bytes, body: bytes) -> bool:
     parts = [p for p in body.split(dash_delim) if p]
 
     # a body with no parts at all (for example just delimiter)
-    if not parts:
-        return False
+    #if not parts:
+    #    return False
 
     # remove the ending delimiter from the last piece
     if parts[-1].endswith(end_delim):
@@ -87,6 +87,9 @@ def h11_parse(request: bytes) -> Solution:
             method = event.method
             if method not in (b"GET", b"HEAD", b"POST"):
                 return Solution.BadMethod
+
+            if method in (b"GET", b"HEAD"):
+                return Solution.OK
 
             for name, value in event.headers:
                 if name == b"content-length":

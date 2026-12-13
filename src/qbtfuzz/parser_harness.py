@@ -1,7 +1,7 @@
 import ctypes
 import subprocess
 from oracle import Solution
-
+import os
 
 class Harness:
     def __init__(self) -> None:
@@ -9,17 +9,18 @@ class Harness:
         self.lib = None
 
     def build(self) -> None:
+        os.makedirs("build", exist_ok=True)
         qt = subprocess.run(["pkg-config", "--cflags", "--libs", "Qt6Core"],
                             capture_output=True, text=True, check=True).stdout.split()
         base = ["g++", "-std=c++20", "-fPIC", "-I", "qbt"]
         subprocess.run([*base, "-fsanitize-coverage=trace-pc", "-c",
                         "qbt/base/http/requestparser.cpp", *qt,
-                        "-o", "requestparser.o"], check=True)
-        subprocess.run([*base, "-shared", "harness.cpp", "requestparser.o",
+                        "-o", "build/requestparser.o"], check=True)
+        subprocess.run([*base, "-shared", "src/qbtfuzz/harness.cpp", "build/requestparser.o",
                         "qbt/base/utils/bytearray.cpp",
                         "qbt/base/utils/string.cpp",
-                        *qt, "-o", "harness.so"], check=True)
-        self.lib = ctypes.CDLL("./harness.so")
+                        *qt, "-o", "build/harness.so"], check=True)
+        self.lib = ctypes.CDLL("./build/harness.so")
 
     def run(self, request: bytes) -> tuple[Solution, set[tuple[int, int]]]:
         status = self.lib.parse(request, len(request))

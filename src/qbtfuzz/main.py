@@ -7,6 +7,7 @@ from parser_harness import Harness
 from findings import categorize, save_finding
 
 
+#this function was made with claude code to use in case we need prints
 def format_request(i: int, status: str, request: bytes) -> str:
     head, sep, body = request.partition(b"\r\n\r\n")
     lines = head.decode(errors="replace").split("\r\n")
@@ -26,7 +27,7 @@ def format_request(i: int, status: str, request: bytes) -> str:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
-    parser.add_argument("-g", "--grammar", default="http.fan", help="path to the Fandango grammar file")
+    parser.add_argument("-g", "--grammar", default="grammar/http.fan", help="path to the Fandango grammar file")
     parser.add_argument("-s", "--seeds", type=int, default=10, help="number of seed trees generated in the first step")
     parser.add_argument("-G", "--generations", type=int, default=50, help="number of generations that will be mutated")
     parser.add_argument("-i", "--iterations", type=int, default=10, help="number of mutations (offspring) produced per generation")
