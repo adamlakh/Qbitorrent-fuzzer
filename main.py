@@ -82,7 +82,14 @@ def main() -> None:
             corpus, new = add_if_new(seen, corpus, tree, edges)
             #print(f"gen {generation} #{i} new: {new} total: {len(seen)}")
 
-            expected = h11_parse(request)
+            # we wrap the oracle in a try to not cut the whole run if the roacle has a bug
+            try:
+                expected = h11_parse(request)
+            except Exception as e:
+                counts["oracle_error"] = counts.get("oracle_error", 0) + 1
+                print(f"oracle error on request #{i}: {e!r}")
+                continue
+
             if real != expected:
                 category = categorize(request)
                 counts[category] = counts.get(category, 0) + 1

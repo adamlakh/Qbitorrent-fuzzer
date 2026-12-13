@@ -13,8 +13,9 @@ class Solution(Enum):
 # The grammar almost never produces one that has a host we add it manually in here to not ovcerrite other errors with this one (this is still
 # concidered an error according to the rfc 7320 section 5.4). the qBitorrent parser is more lenient
 def add_host(request: bytes) -> bytes:
+    head = request.partition(b"\r\n\r\n")[0].lower()
     line, sep, rest = request.partition(b"\r\n")
-    if sep and line.endswith(b" HTTP/1.1"):
+    if sep and line.endswith(b" HTTP/1.1") and b"\r\nhost:" not in head:
         return line + b"\r\nHost: x\r\n" + rest
     return request
 
@@ -54,6 +55,10 @@ def check_multipart(content_type: bytes, body: bytes) -> bool:
     # we drop empty pieces
     parts = [p for p in body.split(dash_delim) if p]
 
+    # a body with no parts at all (for example just delimiter)
+    if not parts:
+        return False
+
     # remove the ending delimiter from the last piece
     if parts[-1].endswith(end_delim):
         parts[-1] = parts[-1][:-len(end_delim)]
@@ -79,15 +84,14 @@ def h11_parse(request: bytes) -> Solution:
             return Solution.Incomplete
 
         if isinstance(event, h11.Request):
-            if event.method in (b"GET", b"HEAD"):
-                return Solution.OK
-            if event.method not in (b"GET", b"HEAD", b"POST"):
+            method = event.method
+            if method not in (b"GET", b"HEAD", b"POST"):
                 return Solution.BadMethod
 
             for name, value in event.headers:
                 if name == b"content-length":
                     content_length = int(value)
-                    if content_length > MAX_CONTENT_SIZE:
+                    if method == b"POST" and content_length > MAX_CONTENT_SIZE:
                         return Solution.BadRequest
                 elif name == b"content-type":
                     content_type = value
@@ -96,8 +100,8 @@ def h11_parse(request: bytes) -> Solution:
             body += event.data
 
         elif isinstance(event, h11.EndOfMessage):
-            ct = content_type.lower()
-            if content_length > 0:
+            if method == b"POST" and content_length > 0:
+                ct = content_type.lower()
                 if ct.startswith(b"multipart/form-data"):
                     if not check_multipart(content_type, bytes(body)):
                         return Solution.BadRequest
@@ -105,5 +109,5 @@ def h11_parse(request: bytes) -> Solution:
                     return Solution.BadRequest
             return Solution.OK
 
-        elif not isinstance(event, h11.Data):
+        else:
             return Solution.BadRequest
